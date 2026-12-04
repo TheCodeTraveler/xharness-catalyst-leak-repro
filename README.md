@@ -3,7 +3,7 @@
 `xharness apple test --target maccatalyst` never terminates the app when the launch times out. It kills only its `open -n -W` launcher, so the app keeps running, and every retry leaves one more instance behind.
 
 CI: [run 47402974077](https://github.com/TheCodeTraveler/xharness-catalyst-leak-repro/actions/runs/47402974077)
-Upstream issue: (to be filed)
+Upstream issue: [dotnet/xharness#1838](https://github.com/dotnet/xharness/issues/1838)
 
 ## Repro
 
