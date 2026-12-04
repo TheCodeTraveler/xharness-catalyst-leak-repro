@@ -2,7 +2,7 @@
 
 `xharness apple test --target maccatalyst` never terminates the app when the launch times out. It kills only its `open -n -W` launcher, so the app keeps running, and every retry leaves one more instance behind.
 
-CI: (run link added after the first run)
+CI: [run 47402974077](https://github.com/TheCodeTraveler/xharness-catalyst-leak-repro/actions/runs/47402974077)
 Upstream issue: (to be filed)
 
 ## Repro
@@ -53,4 +53,4 @@ Source at xharness main `3aef03a8`: `AppRunnerBase.cs` L89-117, `AppTester.cs` L
 
 ## Recommended fix
 
-In `AppRunnerBase.RunMacCatalystApp`, snapshot the pids running `<app>/Contents/MacOS/<executable>` before `open`. After a timeout, cancellation or failure, SIGKILL the new ones and wait for them to exit. Optionally capture `sample <pid>` first so the hang leaves a stack. Do not log the mlaunch-specific "mtouch" message for Mac Catalyst.
+In `AppRunnerBase.RunMacCatalystApp`, list the app's running instances before `open`. After `open` returns, kill every new instance that is still running with `KillTreeAsync`, as the simulator path does (lldb backtrace, SIGABRT for a crash report of the hang, then SIGKILL). Skip the kill after the app's end signal (the app is already exiting) and with `--no-wait`. The issue has the tested diff.
