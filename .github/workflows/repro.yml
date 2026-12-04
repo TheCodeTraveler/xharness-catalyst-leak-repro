@@ -1,0 +1,83 @@
+name: Repro
+
+on:
+    push:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    repro:
+        name: xharness apple test --target maccatalyst
+        runs-on: xcode-27
+        timeout-minutes: 45
+        steps:
+            -   name: Setup checkout of the code
+                uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            -   name: Setup Xcode
+                uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+                with:
+                    xcode-version: '27.2'
+
+            -   name: Setup .NET SDK from global.json
+                uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+                with:
+                    global-json-file: global.json
+
+            -   name: Install Mac Catalyst workload
+                run: dotnet workload install maccatalyst --version 11.0.100.1
+
+            -   name: Install XHarness
+                run: |
+                    dotnet tool restore
+                    dotnet xharness version
+
+            -   name: Build the hanging app and the control app
+                run: |
+                    dotnet build src/CatalystLeak/CatalystLeak.csproj -c Debug -o apps/hang
+                    rm -rf src/CatalystLeak/obj
+                    dotnet build src/CatalystLeak/CatalystLeak.csproj -c Debug -o apps/control -p:DefineConstants=EXIT_ON_LAUNCH
+                    cp -R apps/hang/CatalystLeak.app apps/fix.app
+                    mv apps/hang/CatalystLeak.app apps/bug.app
+                    test -d apps/bug.app/Contents/MacOS && test -d apps/fix.app/Contents/MacOS && test -d apps/control/CatalystLeak.app/Contents/MacOS
+
+            -   name: Run the bug case (xharness times out twice)
+                run: ./ci/run-case.sh bug "$PWD/apps/bug.app" 2
+
+            -   name: Run the fix case (xharness times out, then the workaround kills the app)
+                run: ./ci/run-case.sh fix "$PWD/apps/fix.app" 1 --kill-leftovers
+
+            -   name: Run the control case (app quits by itself)
+                run: |
+                    rm -f "$HOME/catalyst-leak-control-ran.txt"
+                    ./ci/run-case.sh control "$PWD/apps/control/CatalystLeak.app" 1
+
+            -   name: Assert the bug case shows the leak
+                if: ${{ !cancelled() }}
+                run: ./ci/assert-case.sh bug bug
+
+            -   name: Assert the fix case is clean
+                if: ${{ !cancelled() }}
+                run: ./ci/assert-case.sh fix clean
+
+            -   name: Assert the control case is clean
+                if: ${{ !cancelled() }}
+                run: ./ci/assert-case.sh control clean
+
+            -   name: Run job summary
+                if: ${{ !cancelled() }}
+                run: ./ci/write-summary.sh
+
+            -   name: Run process snapshot
+                if: ${{ !cancelled() }}
+                run: ps -axo 'pid,etime,command' > results/ps-at-job-end.txt || true
+
+            -   name: Run artifact upload
+                if: ${{ !cancelled() }}
+                uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+                with:
+                    name: results
+                    path: results
+                    if-no-files-found: error
